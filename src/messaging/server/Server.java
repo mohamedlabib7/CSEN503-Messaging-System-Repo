@@ -24,10 +24,12 @@ public class Server {
 
                 Socket clientSocket = serverSocket.accept();
 
-                System.out.println("Client connected: "
-                        + clientSocket.getInetAddress().getHostAddress());
+                System.out.println("New client connected.");
 
-                clientSocket.close();
+                ClientHandler handler = new ClientHandler(clientSocket);
+
+                Thread thread = new Thread(handler);
+                thread.start();
             }
 
         } catch (IOException e) {
