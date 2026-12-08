@@ -1,10 +1,13 @@
 package messaging.metrics;
 
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * Stores basic statistics for the messaging server.
+ * Collects statistics for the messaging server.
  */
 public final class ServerMetrics {
 
@@ -17,50 +20,87 @@ public final class ServerMetrics {
     private static final AtomicLong totalMessages =
             new AtomicLong(0);
 
+    private static volatile long previousMessages = 0;
+    private static volatile boolean monitoringStarted = false;
+
     private ServerMetrics() {
     }
 
-    // Called when a TCP client connects.
     public static void tcpClientConnected() {
         activeTcpClients.incrementAndGet();
     }
 
-    // Called when a TCP client disconnects.
     public static void tcpClientDisconnected() {
         activeTcpClients.updateAndGet(
                 value -> Math.max(0, value - 1));
     }
 
-    // Called when a web session starts.
     public static void webSessionStarted() {
         activeWebSessions.incrementAndGet();
     }
 
-    // Called when a web session ends.
     public static void webSessionEnded() {
         activeWebSessions.updateAndGet(
                 value -> Math.max(0, value - 1));
     }
 
-    // Records the number of messages transmitted.
     public static void recordTransmitted(int count) {
         if (count > 0) {
             totalMessages.addAndGet(count);
         }
     }
 
-    // Returns the current number of TCP clients.
-    public static int getActiveTcpClients() {
-        return activeTcpClients.get();
-    }
+    public static synchronized void startMonitoring() {
 
-    // Returns the current number of web sessions.
-    public static int getActiveWebSessions() {
-        return activeWebSessions.get();
-    }
+        if (monitoringStarted) {
+            return;
+        }
 
-    // Returns the total number of transmitted messages.
-    public static long getTotalMessages() {
-        return totalMessages.get();
+        monitoringStarted = true;
+
+        ScheduledExecutorService scheduler =
+                Executors.newSingleThreadScheduledExecutor(r -> {
+                    Thread thread =
+                            new Thread(r, "server-metrics-monitor");
+
+                    thread.setDaemon(true);
+                    return thread;
+                });
+
+        scheduler.scheduleAtFixedRate(() -> {
+
+            long currentMessages = totalMessages.get();
+
+            long newMessages =
+                    currentMessages - previousMessages;
+
+            double transmissionRate =
+                    newMessages / 5.0;
+
+            previousMessages = currentMessages;
+
+            System.out.println();
+            System.out.println("========== SERVER METRICS ==========");
+
+            System.out.println(
+                    "Active TCP clients: " +
+                    activeTcpClients.get());
+
+            System.out.println(
+                    "Active web sessions: " +
+                    activeWebSessions.get());
+
+            System.out.println(
+                    "Total messages transmitted: " +
+                    currentMessages);
+
+            System.out.printf(
+                    "Transmission rate: %.2f messages/second%n",
+                    transmissionRate);
+
+            System.out.println(
+                    "====================================");
+
+        }, 0, 5, TimeUnit.SECONDS);
     }
 }
