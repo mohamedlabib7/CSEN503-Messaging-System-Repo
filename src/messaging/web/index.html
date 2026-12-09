@@ -1,0 +1,976 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Messaging System</title>
+
+<style>
+* {
+    box-sizing: border-box;
+}
+
+html, body {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    overflow: hidden;
+    font-family: Arial, sans-serif;
+    background: #eef2f7;
+    color: #172033;
+}
+
+button, input, select {
+    font: inherit;
+}
+
+button {
+    border: 0;
+    border-radius: 8px;
+    padding: 11px 15px;
+    background: #2563eb;
+    color: white;
+    cursor: pointer;
+}
+
+button:hover {
+    filter: brightness(.94);
+}
+
+button.secondary {
+    background: #475569;
+}
+
+button.light {
+    background: #e8efff;
+    color: #1d4ed8;
+}
+
+button:disabled {
+    opacity: .5;
+    cursor: not-allowed;
+}
+
+input, select {
+    width: 100%;
+    padding: 12px;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    background: white;
+}
+
+#auth {
+    min-height: 100vh;
+    min-height: 100dvh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 18px;
+}
+
+.auth-card {
+    width: 100%;
+    max-width: 410px;
+    background: white;
+    padding: 28px;
+    border-radius: 16px;
+    box-shadow: 0 12px 35px #14213d16;
+}
+
+h1 {
+    margin: 0 0 8px;
+    text-align: center;
+    color: #2563eb;
+}
+
+.muted {
+    color: #64748b;
+    text-align: center;
+    font-size: 14px;
+}
+
+.auth-card input {
+    margin: 8px 0;
+}
+
+.auth-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 9px;
+    margin-top: 12px;
+}
+
+#authMessage {
+    min-height: 22px;
+    text-align: center;
+    color: #b91c1c;
+    font-size: 14px;
+    margin-top: 12px;
+}
+
+#app {
+    display: none;
+    width: 100%;
+    height: 100vh;
+    height: 100dvh;
+    max-width: 1200px;
+    margin: auto;
+    padding: 16px;
+    overflow: hidden;
+}
+
+.shell {
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    background: white;
+    border-radius: 15px;
+    box-shadow: 0 8px 28px #14213d12;
+    display: grid;
+    grid-template-columns: 300px minmax(0, 1fr);
+    overflow: hidden;
+}
+
+.sidebar {
+    border-right: 1px solid #e2e8f0;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+}
+
+.brand {
+    padding: 19px;
+    border-bottom: 1px solid #e2e8f0;
+}
+
+.brand strong {
+    color: #2563eb;
+    font-size: 20px;
+}
+
+.me {
+    font-size: 13px;
+    color: #64748b;
+    margin-top: 6px;
+}
+
+.side-section {
+    padding: 14px 14px 5px;
+}
+
+.section-title {
+    font-size: 12px;
+    font-weight: bold;
+    color: #64748b;
+    text-transform: uppercase;
+    letter-spacing: .06em;
+    margin-bottom: 9px;
+}
+
+.side-list {
+    overflow-y: auto;
+    min-height: 0;
+    padding: 0 9px;
+}
+
+.item {
+    width: 100%;
+    text-align: left;
+    background: white;
+    color: #172033;
+    margin: 2px 0;
+    padding: 11px;
+    border-radius: 8px;
+    display: flex;
+    justify-content: space-between;
+}
+
+.item.active {
+    background: #eaf1ff;
+    color: #1d4ed8;
+    font-weight: bold;
+}
+
+.side-actions {
+    padding: 12px;
+    display: grid;
+    gap: 8px;
+    border-top: 1px solid #e2e8f0;
+    margin-top: auto;
+}
+
+.chat {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    height: 100%;
+    overflow: hidden;
+}
+
+.chat-header {
+    flex: 0 0 auto;
+    padding: 17px 20px;
+    border-bottom: 1px solid #e2e8f0;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+}
+
+.chat-title {
+    font-weight: bold;
+}
+
+.chat-subtitle {
+    font-size: 12px;
+    color: #64748b;
+    margin-top: 4px;
+}
+
+.messages {
+    flex: 1 1 0;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    padding: 20px;
+    background: #f8fafc;
+    overscroll-behavior: contain;
+}
+
+.empty {
+    color: #64748b;
+    text-align: center;
+    margin: 50px auto;
+    max-width: 300px;
+    line-height: 1.5;
+}
+
+.msg {
+    max-width: min(75%, 520px);
+    padding: 10px 13px;
+    margin: 8px 0;
+    border-radius: 12px;
+    background: white;
+    box-shadow: 0 1px 3px #0000000b;
+    overflow-wrap: anywhere;
+}
+
+.msg.mine {
+    margin-left: auto;
+    background: #dceafe;
+}
+
+.msg .sender {
+    font-size: 11px;
+    color: #64748b;
+    margin-bottom: 5px;
+}
+
+.msg .body {
+    white-space: pre-wrap;
+}
+
+.msg .time {
+    font-size: 10px;
+    color: #64748b;
+    text-align: right;
+    margin-top: 5px;
+}
+
+#notice {
+    flex: 0 0 auto;
+    font-size: 13px;
+    color: #64748b;
+    padding: 0 16px 8px;
+    min-height: 20px;
+    background: white;
+}
+
+.composer {
+    flex: 0 0 auto;
+    padding: 13px;
+    border-top: 1px solid #e2e8f0;
+    display: flex;
+    gap: 9px;
+    background: white;
+}
+
+.composer input {
+    flex: 1;
+    min-width: 0;
+}
+
+.composer button {
+    min-width: 78px;
+}
+
+@media(max-width: 700px) {
+
+    #app {
+        padding: 0;
+        height: 100vh;
+        height: 100dvh;
+        min-height: 0;
+    }
+
+    .shell {
+        border-radius: 0;
+        grid-template-columns: 118px minmax(0, 1fr);
+    }
+
+    .brand {
+        padding: 12px 8px;
+    }
+
+    .brand strong {
+        font-size: 15px;
+    }
+
+    .me {
+        font-size: 11px;
+        overflow-wrap: anywhere;
+    }
+
+    .side-section {
+        padding: 10px 6px 4px;
+    }
+
+    .section-title {
+        font-size: 10px;
+    }
+
+    .side-list {
+        padding: 0 4px;
+    }
+
+    .item {
+        font-size: 12px;
+        padding: 9px 6px;
+        display: block;
+        overflow-wrap: anywhere;
+    }
+
+    .side-actions {
+        padding: 7px;
+        gap: 6px;
+    }
+
+    .side-actions button {
+        font-size: 11px;
+        padding: 9px 5px;
+    }
+
+    .chat-header {
+        padding: 13px 10px;
+    }
+
+    .messages {
+        padding: 12px 9px;
+    }
+
+    .msg {
+        max-width: 88%;
+        font-size: 14px;
+    }
+
+    .composer {
+        padding: 9px;
+        gap: 6px;
+    }
+
+    .composer button {
+        min-width: 58px;
+        padding: 10px 8px;
+        font-size: 13px;
+    }
+
+    .chat-title {
+        font-size: 14px;
+    }
+}
+</style>
+</head>
+
+<body>
+
+<section id="auth">
+    <div class="auth-card">
+
+        <h1>Messaging System</h1>
+
+        <p class="muted">
+            Sign in or create an account to start chatting.
+        </p>
+
+        <input id="username"
+               autocomplete="username"
+               placeholder="Username">
+
+        <input id="password"
+               type="password"
+               autocomplete="current-password"
+               placeholder="Password (at least 6 characters)">
+
+        <div class="auth-actions">
+            <button onclick="login()">Login</button>
+            <button class="secondary" onclick="register()">
+                Create account
+            </button>
+        </div>
+
+        <div id="authMessage"></div>
+
+    </div>
+</section>
+
+<section id="app">
+
+    <div class="shell">
+
+        <aside class="sidebar">
+
+            <div class="brand">
+                <strong>Messages</strong>
+                <div class="me" id="me"></div>
+            </div>
+
+            <div class="side-section">
+                <div class="section-title">Direct messages</div>
+            </div>
+
+            <div class="side-list" id="users"></div>
+
+            <div class="side-section">
+                <div class="section-title">Groups</div>
+            </div>
+
+            <div class="side-list" id="groups"></div>
+
+            <div class="side-actions">
+                <button class="light" onclick="createGroup()">
+                    + Create group
+                </button>
+
+                <button class="light" onclick="joinGroup()">
+                    Join group
+                </button>
+
+                <button class="secondary" onclick="logout()">
+                    Log out
+                </button>
+            </div>
+
+        </aside>
+
+        <main class="chat">
+
+            <header class="chat-header">
+                <div>
+                    <div class="chat-title" id="chatTitle">
+                        Choose a conversation
+                    </div>
+
+                    <div class="chat-subtitle" id="chatSubtitle">
+                        Your messages are private to the selected conversation
+                    </div>
+                </div>
+            </header>
+
+            <div class="messages" id="messages">
+                <div class="empty">
+                    Choose a person or group to start chatting.
+                </div>
+            </div>
+
+            <div id="notice"></div>
+
+            <form class="composer" onsubmit="sendMessage(event)">
+
+                <input id="messageInput"
+                       placeholder="Write a message..."
+                       autocomplete="off"
+                       disabled>
+
+                <button id="sendButton" disabled>
+                    Send
+                </button>
+
+            </form>
+
+        </main>
+
+    </div>
+
+</section>
+
+<script>
+let me = null;
+let mode = null;
+let selected = null;
+let cursor = 0;
+let pollTimer = null;
+
+let seen = new Set();
+let usersCache = [];
+let groupsCache = [];
+
+const $ = id => document.getElementById(id);
+
+
+async function request(url, method = 'GET', data = null) {
+
+    const options = {
+        method: method,
+        headers: {}
+    };
+
+    if (data) {
+        options.headers['Content-Type'] =
+            'application/x-www-form-urlencoded';
+
+        options.body =
+            new URLSearchParams(data).toString();
+    }
+
+    const response = await fetch(url, options);
+
+    const body = await response.json().catch(
+        () => ({error: 'Invalid server response'})
+    );
+
+    if (response.status === 401) {
+        showAuth('Your session expired. Please log in again.');
+        throw new Error('Please log in again.');
+    }
+
+    if (!response.ok) {
+        throw new Error(body.error || 'Request failed');
+    }
+
+    return body;
+}
+
+
+function showAuth(message = '') {
+
+    clearInterval(pollTimer);
+
+    $('app').style.display = 'none';
+    $('auth').style.display = 'flex';
+
+    $('authMessage').textContent = message;
+}
+
+
+async function register() {
+
+    try {
+
+        const r = await request('/register', 'POST', {
+            username: $('username').value,
+            password: $('password').value
+        });
+
+        $('authMessage').style.color = '#15803d';
+        $('authMessage').textContent = r.message;
+
+    } catch (e) {
+
+        $('authMessage').style.color = '#b91c1c';
+        $('authMessage').textContent = e.message;
+    }
+}
+
+
+async function login() {
+
+    try {
+
+        const r = await request('/login', 'POST', {
+            username: $('username').value,
+            password: $('password').value
+        });
+
+        me = r.username;
+
+        await startApp();
+
+    } catch (e) {
+
+        $('authMessage').style.color = '#b91c1c';
+        $('authMessage').textContent = e.message;
+    }
+}
+
+
+async function startApp() {
+
+    $('auth').style.display = 'none';
+    $('app').style.display = 'block';
+
+    $('me').textContent = 'Signed in as ' + me;
+
+    await refreshLists();
+
+    clearInterval(pollTimer);
+
+    pollTimer = setInterval(poll, 1200);
+}
+
+
+async function refreshLists() {
+
+    const [u, g] = await Promise.all([
+        request('/api/users'),
+        request('/api/groups')
+    ]);
+
+    usersCache = u;
+    groupsCache = g;
+
+    renderLists();
+}
+
+
+function renderLists() {
+
+    $('users').replaceChildren();
+    $('groups').replaceChildren();
+
+    usersCache.forEach(x =>
+        addListItem(
+            $('users'),
+            x.username,
+            'direct',
+            x.username
+        )
+    );
+
+    groupsCache.forEach(x =>
+        addListItem(
+            $('groups'),
+            '# ' + x.name + ' (ID: ' + x.id + ')',
+            'group',
+            x.id
+        )
+    );
+}
+
+
+function addListItem(parent, label, type, value) {
+
+    const b = document.createElement('button');
+
+    b.className = 'item' +
+        (mode === type &&
+        String(selected) === String(value) ? ' active' : '');
+
+    b.textContent = label;
+
+    if (type === 'direct') {
+
+        const online = usersCache.find(
+            u => u.username === value && u.online
+        );
+
+        const status = document.createElement('span');
+
+        status.textContent =
+            online ? ' • online' : ' • offline';
+
+        status.style.fontSize = '10px';
+
+        status.style.color =
+            online ? '#16a34a' : '#94a3b8';
+
+        b.appendChild(status);
+    }
+
+    b.onclick = () =>
+        openConversation(type, value, label);
+
+    parent.appendChild(b);
+}
+
+
+async function openConversation(type, value, label) {
+
+    mode = type;
+    selected = value;
+
+    cursor = 0;
+    seen.clear();
+
+    $('chatTitle').textContent = label;
+
+    $('chatSubtitle').textContent =
+        type === 'group'
+            ? 'Group conversation'
+            : 'Direct conversation with ' + label;
+
+    $('messages').replaceChildren();
+
+    $('messageInput').disabled = false;
+    $('sendButton').disabled = false;
+
+    $('notice').textContent = '';
+
+    renderLists();
+
+    await loadMessages(true);
+
+    $('messageInput').focus();
+}
+
+
+async function loadMessages(initial) {
+
+    if (!mode || selected === null) return;
+
+    const url = mode === 'direct'
+        ? '/api/direct/history?user=' +
+          encodeURIComponent(selected) +
+          '&after=' + cursor
+
+        : '/api/group/history?id=' +
+          encodeURIComponent(selected) +
+          '&after=' + cursor;
+
+    const result = await request(url);
+
+    result.messages.forEach(addMessage);
+
+    if (initial && result.messages.length === 0) {
+
+        const d = document.createElement('div');
+
+        d.className = 'empty';
+        d.textContent = 'No messages yet. Say hello!';
+
+        $('messages').appendChild(d);
+    }
+}
+
+
+function addMessage(m) {
+
+    if (seen.has(m.id)) return;
+
+    seen.add(m.id);
+
+    const placeholder =
+        $('messages').querySelector('.empty');
+
+    if (placeholder) {
+        placeholder.remove();
+    }
+
+    cursor = Math.max(cursor, Number(m.seq) || 0);
+
+    const box = document.createElement('div');
+
+    box.className =
+        'msg' + (m.sender === me ? ' mine' : '');
+
+    const sender = document.createElement('div');
+
+    sender.className = 'sender';
+
+    sender.textContent =
+        m.sender === me ? 'You' : m.sender;
+
+    const body = document.createElement('div');
+
+    body.className = 'body';
+    body.textContent = m.content;
+
+    const time = document.createElement('div');
+
+    time.className = 'time';
+
+    time.textContent =
+        new Date(m.timestamp).toLocaleTimeString(
+            [],
+            {hour: '2-digit', minute: '2-digit'}
+        );
+
+    box.append(sender, body, time);
+
+    $('messages').appendChild(box);
+
+    $('messages').scrollTop =
+        $('messages').scrollHeight;
+}
+
+
+async function poll() {
+
+    if (!mode || selected === null) return;
+
+    try {
+
+        await loadMessages(false);
+
+    } catch (e) {
+
+        $('notice').textContent = e.message;
+    }
+}
+
+
+async function sendMessage(event) {
+
+    event.preventDefault();
+
+    const content =
+        $('messageInput').value.trim();
+
+    if (!content || !mode) return;
+
+    const sendButton = $('sendButton');
+
+    sendButton.disabled = true;
+
+    try {
+
+        if (mode === 'direct') {
+
+            await request('/api/direct/send', 'POST', {
+                to: String(selected),
+                content: content
+            });
+
+        } else {
+
+            await request('/api/group/send', 'POST', {
+                id: String(selected),
+                content: content
+            });
+        }
+
+        $('messageInput').value = '';
+
+        await loadMessages(false);
+
+        $('notice').textContent = '';
+
+    } catch (e) {
+
+        $('notice').textContent = e.message;
+
+    } finally {
+
+        sendButton.disabled = false;
+        $('messageInput').focus();
+    }
+}
+
+
+async function createGroup() {
+
+    const name = prompt('Enter a group name:');
+
+    if (!name || !name.trim()) return;
+
+    try {
+
+        const g = await request(
+            '/api/groups/create',
+            'POST',
+            {name: name.trim()}
+        );
+
+        await refreshLists();
+
+        await openConversation(
+            'group',
+            g.id,
+            '# ' + g.name
+        );
+
+    } catch (e) {
+
+        alert(e.message);
+    }
+}
+
+
+async function joinGroup() {
+
+    const id = prompt('Enter the group ID:');
+
+    if (!id) return;
+
+    try {
+
+        await request('/api/groups/join', 'POST', {
+            id: id.trim()
+        });
+
+        await refreshLists();
+
+        const g = groupsCache.find(
+            x => String(x.id) === String(id.trim())
+        );
+
+        if (g) {
+
+            await openConversation(
+                'group',
+                g.id,
+                '# ' + g.name
+            );
+        }
+
+    } catch (e) {
+
+        alert(e.message);
+    }
+}
+
+
+async function logout() {
+
+    try {
+
+        await request('/logout', 'POST', {});
+
+    } catch (e) {
+        // Continue logging out locally.
+    }
+
+    me = null;
+    mode = null;
+    selected = null;
+
+    $('messageInput').disabled = true;
+    $('sendButton').disabled = true;
+
+    showAuth('You have logged out.');
+}
+
+
+(async function checkSession() {
+
+    try {
+
+        const r = await request('/api/me');
+
+        me = r.username;
+
+        await startApp();
+
+    } catch (e) {
+
+        showAuth('');
+    }
+
+})();
+</script>
+
+</body>
+</html>
