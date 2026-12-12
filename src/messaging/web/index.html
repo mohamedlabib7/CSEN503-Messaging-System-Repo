@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -299,9 +298,19 @@ h1 {
     background: white;
 }
 
-.composer input {
+.composer textarea {
     flex: 1;
     min-width: 0;
+    padding: 12px;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    background: white;
+    font: inherit;
+    line-height: 1.35;
+    resize: none;
+    height: 46px;
+    max-height: 120px;
+    overflow-y: auto;
 }
 
 .composer button {
@@ -490,10 +499,11 @@ h1 {
 
             <form class="composer" onsubmit="sendMessage(event)">
 
-                <input id="messageInput"
-                       placeholder="Write a message..."
-                       autocomplete="off"
-                       disabled>
+                <textarea id="messageInput"
+                          rows="1"
+                          placeholder="Write a message..."
+                          autocomplete="off"
+                          disabled></textarea>
 
                 <button id="sendButton" disabled>
                     Send
@@ -513,7 +523,8 @@ let mode = null;
 let selected = null;
 let cursor = 0;
 let pollTimer = null;
-
+let pollCount = 0;
+let conversationId = 0;
 let seen = new Set();
 let usersCache = [];
 let groupsCache = [];
@@ -618,7 +629,7 @@ async function startApp() {
 
     clearInterval(pollTimer);
 
-    pollTimer = setInterval(poll, 1200);
+    pollTimer = setInterval(poll, 700);
 }
 
 
@@ -698,7 +709,7 @@ function addListItem(parent, label, type, value) {
 
 
 async function openConversation(type, value, label) {
-
+    conversationId++;
     mode = type;
     selected = value;
 
@@ -740,7 +751,11 @@ async function loadMessages(initial) {
           encodeURIComponent(selected) +
           '&after=' + cursor;
 
+    const requestConversation = conversationId;
     const result = await request(url);
+
+    // Ignore the reply if the user switched chats while it was loading.
+    if (requestConversation !== conversationId) return;
 
     result.messages.forEach(addMessage);
 
@@ -807,17 +822,25 @@ function addMessage(m) {
 }
 
 
+// Runs about every 0.7 seconds: fetches new messages in the open chat,
+// and refreshes the user and group lists every 4th time (about 3 seconds).
+let polling = false;
 async function poll() {
-
-    if (!mode || selected === null) return;
-
+    if (polling) return;
+    polling = true;
+    pollCount++;
     try {
-
-        await loadMessages(false);
-
+        if (mode && selected !== null) {
+            await loadMessages(false);
+        }
+        if (pollCount % 4 === 0 || !mode) {
+            await refreshLists();
+        }
+        $('notice').textContent = '';
     } catch (e) {
-
         $('notice').textContent = e.message;
+    } finally {
+        polling = false;
     }
 }
 
@@ -826,10 +849,8 @@ async function sendMessage(event) {
 
     event.preventDefault();
 
-    const content =
-        $('messageInput').value.trim();
-
-    if (!content || !mode) return;
+    const content = $('messageInput').value;
+    if (!content.trim() || !mode) return;
 
     const sendButton = $('sendButton');
 
@@ -853,7 +874,7 @@ async function sendMessage(event) {
         }
 
         $('messageInput').value = '';
-
+        resizeInput();
         await loadMessages(false);
 
         $('notice').textContent = '';
@@ -953,6 +974,25 @@ async function logout() {
     showAuth('You have logged out.');
 }
 
+
+// Message box: grows with the text. On phones, Enter adds a new line
+// (tap Send to send). On a computer, Enter sends and Shift+Enter adds a line.
+const touchScreen = window.matchMedia('(pointer: coarse)').matches;
+
+function resizeInput() {
+    const box = $('messageInput');
+    box.style.height = 'auto';
+    box.style.height = Math.min(box.scrollHeight + 2, 120) + 'px';
+}
+
+$('messageInput').addEventListener('input', resizeInput);
+
+$('messageInput').addEventListener('keydown', e => {
+    if (e.key === 'Enter' && !e.shiftKey && !touchScreen) {
+        e.preventDefault();
+        $('sendButton').click();
+    }
+});
 
 (async function checkSession() {
 

@@ -1,4 +1,3 @@
-
 package messaging.web;
 
 import com.sun.net.httpserver.HttpExchange;
@@ -16,7 +15,8 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
-
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import messaging.model.GroupMessage;
 import messaging.storage.DatabaseManager;
 import messaging.storage.GroupStorage;
@@ -31,6 +31,13 @@ public class WebServer {
     private static final Map<String, String> SESSIONS =
             new ConcurrentHashMap<String, String>();
 
+    // Last time each logged-in browser contacted the server.
+    // The page contacts the server about every 0.7 seconds, so a browser
+    // that has been silent for 4 seconds is treated as disconnected.
+    private static final Map<String, Long> LAST_SEEN =
+            new ConcurrentHashMap<String, Long>();
+
+    private static final long ACTIVE_TIMEOUT_MS = 4000;
     public static void main(String[] args) {
 
         try {
@@ -47,6 +54,7 @@ public class WebServer {
             server.createContext("/", WebServer::handle);
             server.start();
 
+            startActivityMonitor();
             System.out.println("Web server started on port " + PORT);
             System.out.println("Open http://localhost:8080");
 
@@ -54,6 +62,29 @@ public class WebServer {
             System.out.println("Web server error: " + e.getMessage());
             e.printStackTrace();
         }
+    }
+
+    // Updates the active web-session count once per second.
+    private static void startActivityMonitor() {
+        ScheduledExecutorService monitor =
+                Executors.newSingleThreadScheduledExecutor(r -> {
+                    Thread thread = new Thread(r, "web-activity-monitor");
+                    thread.setDaemon(true);
+                    return thread;
+                });
+
+        monitor.scheduleAtFixedRate(() -> {
+            long now = System.currentTimeMillis();
+            int active = 0;
+
+            for (Long lastSeen : LAST_SEEN.values()) {
+                if (now - lastSeen <= ACTIVE_TIMEOUT_MS) {
+                    active++;
+                }
+            }
+
+            ServerMetrics.setActiveWebSessions(active);
+        }, 1, 1, TimeUnit.SECONDS);
     }
 
     private static void handle(HttpExchange ex) throws IOException {
@@ -166,7 +197,7 @@ public class WebServer {
 
                 } else {
                     WebChatStorage.saveDirectMessage(
-                            user, to, content.trim());
+                            user, to, content);
 
                     ServerMetrics.recordTransmitted(1);
 
@@ -208,7 +239,7 @@ public class WebServer {
                 } else {
                     GroupMessage message =
                             new GroupMessage(
-                                    id, user, content.trim());
+                                    id, user, content);
 
                     if (!GroupStorage.saveGroupMessage(message)) {
                         sendJson(ex, 500,
@@ -331,9 +362,7 @@ public class WebServer {
         String token = UUID.randomUUID().toString();
 
         SESSIONS.put(token, username.trim());
-
-        ServerMetrics.webSessionStarted();
-
+        LAST_SEEN.put(token, System.currentTimeMillis());
         ex.getResponseHeaders().add(
                 "Set-Cookie",
                 "CHAT_SESSION=" + token +
@@ -349,11 +378,10 @@ public class WebServer {
 
         String token = cookie(ex, "CHAT_SESSION");
 
-        if (token != null &&
-                SESSIONS.remove(token) != null) {
-            ServerMetrics.webSessionEnded();
+        if (token != null) {
+            SESSIONS.remove(token);
+            LAST_SEEN.remove(token);
         }
-
         ex.getResponseHeaders().add(
                 "Set-Cookie",
                 "CHAT_SESSION=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict");
@@ -361,8 +389,20 @@ public class WebServer {
         sendJson(ex, 200, "{\"success\":true}");
     }
 
+    // A user is online if any of their browsers contacted the server recently.
     static boolean isOnline(String username) {
-        return SESSIONS.containsValue(username);
+        long now = System.currentTimeMillis();
+
+        for (Map.Entry<String, String> session : SESSIONS.entrySet()) {
+            Long lastSeen = LAST_SEEN.get(session.getKey());
+
+            if (username.equals(session.getValue())
+                    && lastSeen != null
+                    && now - lastSeen <= ACTIVE_TIMEOUT_MS) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static String authenticatedUser(HttpExchange ex)
@@ -376,7 +416,7 @@ public class WebServer {
         if (username == null) {
             throw new UnauthorizedException();
         }
-
+        LAST_SEEN.put(token, System.currentTimeMillis());
         return username;
     }
 

@@ -44,6 +44,10 @@ public final class ServerMetrics {
                 value -> Math.max(0, value - 1));
     }
 
+    // Sets the number of web clients that contacted the server recently.
+    public static void setActiveWebSessions(int count) {
+        activeWebSessions.set(Math.max(0, count));
+    }
     public static void recordTransmitted(int count) {
         if (count > 0) {
             totalMessages.addAndGet(count);
