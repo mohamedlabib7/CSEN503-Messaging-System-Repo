@@ -44,36 +44,23 @@ public class Server {
 
     // Queue delivery so a slow recipient cannot block other client handlers.
     public static synchronized void sendDirect(Message message) {
-        int queued = 0;
-
         for (ClientHandler client : clients) {
             if (client.getUsername().equals(message.getUsername())
                     || client.getUsername().equals(message.getRecipient())) {
-
-                if (client.sendMessage(message)) {
-                    queued++;
-                }
+                client.sendMessage(message);
             }
         }
-
-        ServerMetrics.recordTransmitted(queued);
     }
 
     public static synchronized void broadcastGroup(GroupMessage message) {
         List<String> members =
                 GroupStorage.getMembers(message.getGroupId());
 
-        int queued = 0;
-
         for (ClientHandler client : clients) {
             if (members.contains(client.getUsername())) {
-                if (client.sendGroupMessage(message)) {
-                    queued++;
-                }
+                client.sendGroupMessage(message);
             }
         }
-
-        ServerMetrics.recordTransmitted(queued);
     }
 
     public static void main(String[] args) {

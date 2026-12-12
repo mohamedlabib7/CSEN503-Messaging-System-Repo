@@ -15,6 +15,7 @@ import java.util.concurrent.TimeUnit;
 
 import messaging.model.GroupMessage;
 import messaging.model.Message;
+import messaging.metrics.ServerMetrics;
 import messaging.protocol.JsonProtocol;
 import messaging.storage.GroupStorage;
 import messaging.storage.MessageStorage;
@@ -349,6 +350,7 @@ public class ClientHandler implements Runnable {
                     + recipient + ": " + parts[2]);
 
             Server.sendDirect(message);
+            ServerMetrics.recordTransmitted(1);
             return;
         }
 
@@ -427,6 +429,7 @@ public class ClientHandler implements Runnable {
 
                 if (GroupStorage.saveGroupMessage(message)) {
                     Server.broadcastGroup(message);
+                    ServerMetrics.recordTransmitted(1);
                 } else {
                     sendNotice("Could not send group message.");
                 }
