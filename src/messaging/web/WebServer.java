@@ -18,6 +18,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import messaging.model.GroupMessage;
+import messaging.protocol.WebTextProtocol;
 import messaging.storage.DatabaseManager;
 import messaging.storage.GroupStorage;
 import messaging.storage.UserStorage;
@@ -92,6 +93,9 @@ public class WebServer {
         String path = ex.getRequestURI().getPath();
         String method = ex.getRequestMethod();
 
+        // The page chooses the chat protocol for messages:
+        // JSON (default) or TEXT (add ?format=text to the request).
+        boolean textMode = "text".equals(query(ex).get("format"));
         try {
 
             if ("/".equals(path) && "GET".equals(method)) {
@@ -169,31 +173,37 @@ public class WebServer {
 
                 if (other == null ||
                         !UserStorage.userExists(other)) {
-                    sendJson(ex, 400,
-                            error("Choose a valid user."));
+                    sendError(ex, 400, "Choose a valid user.", textMode);
                 } else {
-                    sendJson(ex, 200,
-                            WebChatStorage.directMessagesJson(
-                                    user, other, after));
+                    if (textMode) {
+                        sendText(ex, 200,
+                                WebChatStorage.directMessagesText(
+                                        user, other, after));
+                    } else {
+                        sendJson(ex, 200,
+                                WebChatStorage.directMessagesJson(
+                                        user, other, after));
+                    }
                 }
 
             } else if ("/api/direct/send".equals(path)) {
                 requireMethod(method, "POST");
                 String user = authenticatedUser(ex);
-                Map<String, String> form = readForm(ex);
+                // TEXT: "CHAT|Base64(to)|Base64(content)", JSON: form fields.
+                Map<String, String> form = textMode
+                        ? WebTextProtocol.decodeDirectSend(readBody(ex))
+                        : readForm(ex);
                 String to = form.get("to");
                 String content = form.get("content");
 
                 if (to == null ||
                         !UserStorage.userExists(to) ||
                         user.equals(to)) {
-                    sendJson(ex, 400,
-                            error("Choose a valid recipient."));
+                    sendError(ex, 400, "Choose a valid recipient.", textMode);
 
                 } else if (content == null ||
                         content.trim().isEmpty()) {
-                    sendJson(ex, 400,
-                            error("Message cannot be empty."));
+                    sendError(ex, 400, "Message cannot be empty.", textMode);
 
                 } else {
                     WebChatStorage.saveDirectMessage(
@@ -201,7 +211,7 @@ public class WebServer {
 
                     ServerMetrics.recordTransmitted(1);
 
-                    sendJson(ex, 200, "{\"success\":true}");
+                    sendSuccess(ex, textMode);
                 }
 
             } else if ("/api/group/history".equals(path)) {
@@ -212,29 +222,35 @@ public class WebServer {
                 long after = parseLong(q.get("after"));
 
                 if (!GroupStorage.isMember(id, user)) {
-                    sendJson(ex, 403,
-                            error("You are not a member of this group."));
+                    sendError(ex, 403, "You are not a member of this group.", textMode);
                 } else {
-                    sendJson(ex, 200,
-                            WebChatStorage.groupMessagesJson(
-                                    id, user, after));
+                    if (textMode) {
+                        sendText(ex, 200,
+                                WebChatStorage.groupMessagesText(
+                                        id, user, after));
+                    } else {
+                        sendJson(ex, 200,
+                                WebChatStorage.groupMessagesJson(
+                                        id, user, after));
+                    }
                 }
 
             } else if ("/api/group/send".equals(path)) {
                 requireMethod(method, "POST");
                 String user = authenticatedUser(ex);
-                Map<String, String> form = readForm(ex);
+                // TEXT: "GCHAT|groupId|Base64(content)", JSON: form fields.
+                Map<String, String> form = textMode
+                        ? WebTextProtocol.decodeGroupSend(readBody(ex))
+                        : readForm(ex);
                 int id = parseInt(form.get("id"));
                 String content = form.get("content");
 
                 if (!GroupStorage.isMember(id, user)) {
-                    sendJson(ex, 403,
-                            error("You are not a member of this group."));
+                    sendError(ex, 403, "You are not a member of this group.", textMode);
 
                 } else if (content == null ||
                         content.trim().isEmpty()) {
-                    sendJson(ex, 400,
-                            error("Message cannot be empty."));
+                    sendError(ex, 400, "Message cannot be empty.", textMode);
 
                 } else {
                     GroupMessage message =
@@ -242,16 +258,14 @@ public class WebServer {
                                     id, user, content);
 
                     if (!GroupStorage.saveGroupMessage(message)) {
-                        sendJson(ex, 500,
-                                error("Could not save group message."));
+                        sendError(ex, 500, "Could not save group message.", textMode);
                     } else {
 
                         Server.broadcastGroup(message);
 
                         ServerMetrics.recordTransmitted(1);
 
-                        sendJson(ex, 200,
-                                "{\"success\":true}");
+                        sendSuccess(ex, textMode);
                     }
                 }
 
@@ -445,7 +459,12 @@ public class WebServer {
 
     private static Map<String, String> readForm(
             HttpExchange ex) throws IOException {
+        return parsePairs(readBody(ex));
+    }
 
+    // Reads the whole request body as UTF-8 text.
+    private static String readBody(
+            HttpExchange ex) throws IOException {
         ByteArrayOutputStream out =
                 new ByteArrayOutputStream();
 
@@ -458,9 +477,8 @@ public class WebServer {
             out.write(buffer, 0, n);
         }
 
-        return parsePairs(
-                new String(out.toByteArray(),
-                        StandardCharsets.UTF_8));
+        return new String(out.toByteArray(),
+                StandardCharsets.UTF_8);
     }
 
     private static Map<String, String> query(
@@ -520,6 +538,26 @@ public class WebServer {
             return Long.parseLong(value);
         } catch (Exception e) {
             return 0L;
+        }
+    }
+
+    // Success reply: "OK" in TEXT, {"success":true} in JSON.
+    private static void sendSuccess(
+            HttpExchange ex, boolean textMode) throws IOException {
+        if (textMode) {
+            sendText(ex, 200, "OK");
+        } else {
+            sendJson(ex, 200, "{\"success\":true}");
+        }
+    }
+
+    // Error reply: "ERROR|Base64(message)" in TEXT, {"error":"..."} in JSON.
+    private static void sendError(HttpExchange ex, int status,
+            String message, boolean textMode) throws IOException {
+        if (textMode) {
+            sendText(ex, status, WebTextProtocol.encodeError(message));
+        } else {
+            sendJson(ex, status, error(message));
         }
     }
 

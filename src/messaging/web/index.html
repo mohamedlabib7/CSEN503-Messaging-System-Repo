@@ -298,6 +298,19 @@ h1 {
     background: white;
 }
 
+.protocol-choice {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 14px;
+    color: #475569;
+}
+
+.protocol-choice select {
+    width: auto;
+    flex: 1;
+}
+
 .composer textarea {
     flex: 1;
     min-width: 0;
@@ -424,6 +437,14 @@ h1 {
                autocomplete="current-password"
                placeholder="Password (at least 6 characters)">
 
+        <label class="protocol-choice" for="protocol">
+            Protocol
+            <select id="protocol">
+                <option value="JSON">JSON</option>
+                <option value="TEXT">TEXT</option>
+            </select>
+        </label>
+
         <div class="auth-actions">
             <button onclick="login()">Login</button>
             <button class="secondary" onclick="register()">
@@ -525,6 +546,12 @@ let cursor = 0;
 let pollTimer = null;
 let pollCount = 0;
 let conversationId = 0;
+
+// Chat protocol for messages: 'JSON' (default) or 'TEXT'.
+let protocol = 'JSON';
+try {
+    protocol = localStorage.getItem('chatProtocol') || 'JSON';
+} catch (e) { }
 let seen = new Set();
 let usersCache = [];
 let groupsCache = [];
@@ -566,6 +593,66 @@ async function request(url, method = 'GET', data = null) {
 }
 
 
+// ---------- TEXT protocol ----------
+// Messages are sent as "CHAT|Base64(to)|Base64(content)" or
+// "GCHAT|groupId|Base64(content)". History comes back one message per line:
+// "MSG|seq|id|timestamp|Base64(sender)|Base64(content)" or
+// "GMSG|seq|id|groupId|timestamp|Base64(sender)|Base64(content)".
+
+function toBase64(text) {
+    const bytes = new TextEncoder().encode(text);
+    let binary = '';
+    bytes.forEach(b => binary += String.fromCharCode(b));
+    return btoa(binary);
+}
+
+function fromBase64(value) {
+    const binary = atob(value);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+        bytes[i] = binary.charCodeAt(i);
+    }
+    return new TextDecoder().decode(bytes);
+}
+
+function decodeTextMessages(text) {
+    const messages = [];
+    text.split('\n').forEach(line => {
+        const p = line.trim().split('|');
+        if (p[0] === 'MSG' && p.length === 6) {
+            messages.push({seq: Number(p[1]), id: p[2],
+                timestamp: Number(p[3]),
+                sender: fromBase64(p[4]), content: fromBase64(p[5])});
+        } else if (p[0] === 'GMSG' && p.length === 7) {
+            messages.push({seq: Number(p[1]), id: p[2],
+                groupId: Number(p[3]), timestamp: Number(p[4]),
+                sender: fromBase64(p[5]), content: fromBase64(p[6])});
+        }
+    });
+    return messages;
+}
+
+async function requestText(url, method = 'GET', body = null) {
+    const options = {method: method, headers: {}};
+    if (body !== null) {
+        options.headers['Content-Type'] = 'text/plain; charset=UTF-8';
+        options.body = body;
+    }
+    const response = await fetch(url, options);
+    const text = await response.text();
+    if (response.status === 401) {
+        showAuth('Your session expired. Please log in again.');
+        throw new Error('Please log in again.');
+    }
+    if (!response.ok) {
+        if (text.startsWith('ERROR|')) {
+            throw new Error(fromBase64(text.substring(6).trim()));
+        }
+        throw new Error('Request failed');
+    }
+    return text;
+}
+
 function showAuth(message = '') {
 
     clearInterval(pollTimer);
@@ -574,6 +661,7 @@ function showAuth(message = '') {
     $('auth').style.display = 'flex';
 
     $('authMessage').textContent = message;
+    $('protocol').value = protocol;
 }
 
 
@@ -598,7 +686,10 @@ async function register() {
 
 
 async function login() {
-
+    protocol = $('protocol').value;
+    try {
+        localStorage.setItem('chatProtocol', protocol);
+    } catch (e) { }
     try {
 
         const r = await request('/login', 'POST', {
@@ -623,7 +714,7 @@ async function startApp() {
     $('auth').style.display = 'none';
     $('app').style.display = 'block';
 
-    $('me').textContent = 'Signed in as ' + me;
+    $('me').textContent = 'Signed in as ' + me + ' (' + protocol + ')';
 
     await refreshLists();
 
@@ -752,7 +843,10 @@ async function loadMessages(initial) {
           '&after=' + cursor;
 
     const requestConversation = conversationId;
-    const result = await request(url);
+    const result = protocol === 'TEXT'
+        ? {messages: decodeTextMessages(
+              await requestText(url + '&format=text'))}
+        : await request(url);
 
     // Ignore the reply if the user switched chats while it was loading.
     if (requestConversation !== conversationId) return;
@@ -858,8 +952,14 @@ async function sendMessage(event) {
 
     try {
 
-        if (mode === 'direct') {
-
+        if (protocol === 'TEXT' && mode === 'direct') {
+            await requestText('/api/direct/send?format=text', 'POST',
+                'CHAT|' + toBase64(String(selected)) +
+                '|' + toBase64(content));
+        } else if (protocol === 'TEXT') {
+            await requestText('/api/group/send?format=text', 'POST',
+                'GCHAT|' + selected + '|' + toBase64(content));
+        } else if (mode === 'direct') {
             await request('/api/direct/send', 'POST', {
                 to: String(selected),
                 content: content

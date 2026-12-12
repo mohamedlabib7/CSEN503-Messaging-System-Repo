@@ -6,8 +6,8 @@ import java.sql.ResultSet;
 import java.sql.Statement;
 import java.util.UUID;
 
+import messaging.protocol.WebTextProtocol;
 import messaging.storage.DatabaseManager;
-
 public class WebChatStorage {
 
     public static void initialize() throws Exception {
@@ -171,5 +171,54 @@ public class WebChatStorage {
         }
 
         return b.append("]}").toString();
+    }
+
+    // TEXT protocol version of directMessagesJson: one line per message.
+    public static String directMessagesText(
+            String current, String other, long after) throws Exception {
+        StringBuilder b = new StringBuilder();
+        String sql = "SELECT seq, id, sender, content, timestamp " +
+                "FROM web_messages WHERE ((sender = ? AND recipient = ?) " +
+                "OR (sender = ? AND recipient = ?)) AND seq > ? ORDER BY seq";
+        try (Connection c = DatabaseManager.getConnection();
+             PreparedStatement p = c.prepareStatement(sql)) {
+            p.setString(1, current);
+            p.setString(2, other);
+            p.setString(3, other);
+            p.setString(4, current);
+            p.setLong(5, after);
+            try (ResultSet r = p.executeQuery()) {
+                while (r.next()) {
+                    b.append(WebTextProtocol.encodeMessage(
+                            r.getLong("seq"), r.getString("id"),
+                            r.getLong("timestamp"), r.getString("sender"),
+                            r.getString("content"))).append('\n');
+                }
+            }
+        }
+        return b.toString();
+    }
+
+    // TEXT protocol version of groupMessagesJson: one line per message.
+    public static String groupMessagesText(
+            int groupId, String username, long after) throws Exception {
+        StringBuilder b = new StringBuilder();
+        String sql = "SELECT rowid AS seq, id, group_id, username, content, timestamp " +
+                "FROM group_messages WHERE group_id = ? AND rowid > ? ORDER BY rowid";
+        try (Connection c = DatabaseManager.getConnection();
+             PreparedStatement p = c.prepareStatement(sql)) {
+            p.setInt(1, groupId);
+            p.setLong(2, after);
+            try (ResultSet r = p.executeQuery()) {
+                while (r.next()) {
+                    b.append(WebTextProtocol.encodeGroupMessage(
+                            r.getLong("seq"), r.getString("id"),
+                            r.getInt("group_id"), r.getLong("timestamp"),
+                            r.getString("username"),
+                            r.getString("content"))).append('\n');
+                }
+            }
+        }
+        return b.toString();
     }
 }

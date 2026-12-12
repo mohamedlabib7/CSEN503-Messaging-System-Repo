@@ -37,6 +37,7 @@ and delivery of missed messages after a client reconnects.
 - Group creation, joining and messaging
 - Multiple simultaneous clients
 - Offline message storage and delivery after reconnection
+- Two application-layer protocols (TEXT and JSON) on both the phones and the console
 - Message acknowledgements using message IDs (console client)
 - Persistent data storage using SQLite
 - Password hashing using PBKDF2-HMAC-SHA256
@@ -45,18 +46,24 @@ and delivery of missed messages after a client reconnects.
 
 ## 4. Application-Layer Protocols
 
-The console client supports two application-layer protocols over TCP. The user
-chooses one when connecting.
+The system supports two application-layer protocols, **TEXT** (custom) and
+**JSON**. Both clients let the user choose one when logging in:
+
+- **Console client:** one message per line over a TCP connection (port 5000).
+- **Web client (phones):** the same formats inside HTTP requests and replies (port 8080).
+
+A TEXT client and a JSON client can chat with each other.
 
 | | TEXT | JSON |
 |---|---|---|
-| Format | Fields separated by pipes | Named JSON fields |
-| Special characters | User content is Base64-encoded | JSON escaping |
-| Example (client to server) | `CHAT\|<Base64 content>` | `{"type":"CHAT","content":"..."}` |
-| Supports | Private messages, group messages, acknowledgements | Private messages, group messages, acknowledgements |
+| Format | Fields separated by `\|`, in a fixed order | Named fields |
+| Special characters | Usernames and content are Base64-encoded | JSON escaping |
+| Console message example | `MSG\|id\|timestamp\|Base64(sender)\|Base64(content)` | `{"type":"MESSAGE","id":"...","username":"...","content":"...","timestamp":...}` |
+| Web send example | `CHAT\|Base64(to)\|Base64(content)` | Form fields `to` and `content` |
+| Acknowledgement (console) | `ACK\|id` | `{"type":"ACK","id":"..."}` |
 
-The web client communicates with the web server through HTTP endpoints carrying
-JSON data.
+The full message types, field meanings and rules are in the
+[Design and Performance Report](CSEN503_Design_and_Performance_Report.pdf).
 
 ## 5. Project Structure
 
@@ -64,8 +71,8 @@ JSON data.
 CSEN503-Messaging-System-Repo/
 ├── src/messaging/
 │   ├── server/      TCP server and client connection handling
-│   ├── client/      Console client
-│   ├── protocol/    JSON protocol encoding and decoding
+│   ├── client/      Console client and throughput test
+│   ├── protocol/    JSON protocol (console) and TEXT protocol (web)
 │   ├── model/       Message models and TEXT protocol encoding
 │   ├── storage/     SQLite database operations
 │   ├── web/         HTTP server and web interface
@@ -105,8 +112,8 @@ The SQLite driver in `lib/` is already on the build path.
 4. Open the following address:
    - On the laptop: `http://localhost:8080`
    - On a phone: `http://<LAPTOP-IP>:8080`, for example `http://192.168.1.10:8080`
-5. Create an account (password of at least 6 characters), log in, and choose a
-   user or group to chat with.
+5. Create an account (password of at least 6 characters), choose the
+   **Protocol** (JSON or TEXT), log in, and choose a user or group to chat with.
 
 If a phone cannot connect, allow Java through the laptop's firewall (port 8080).
 
@@ -130,7 +137,13 @@ Console commands:
 | `/group id message` | Send a message to a group |
 | `exit` | Disconnect |
 
-### Step 4: View the server metrics
+### Step 4: Run the throughput test (optional)
+
+With `Server` running, run `src/messaging/client/ThroughputTest.java` as a Java
+Application. It sends 10 batches of 100 messages on TEXT, then on JSON, and prints
+the messages per second for each batch.
+
+### Step 5: View the server metrics
 
 Each server prints its own metrics in its Eclipse console every 5 seconds:
 active clients or sessions, total messages transmitted, and transmission rate.
@@ -148,7 +161,7 @@ The project's performance was evaluated using:
 
 - **Delivery latency:** time from the server assigning a message's timestamp to
   the recipient receiving it
-- **Message throughput:** number of messages received per second
+- **Message throughput:** number of messages received per second (automated test)
 - **Encoded message size:** number of bytes in the encoded application-layer message
 
 The full results are in the
